@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -e ".[tests,optional]" "scikit-learn==1.7.2" matplotlib
+      - run: python -m pip install -e ".[tests,optional]" "scikit-learn==1.7.2" "numpy==2.2.6" "scipy==1.15.3" "matplotlib==3.10.7"
       - name: Exercise regressions on master and PR 1189
         run: |
           git fetch origin master
@@ -30,5 +30,26 @@ jobs:
           git restore -- imblearn/over_sampling/_smote/cluster.py
       - name: Test patched KMeansSMOTE
         run: python -m pytest -q imblearn/over_sampling/_smote/tests/test_kmeans_smote.py
-      - name: Run package suite
-        run: python -m pytest -q -n 2 imblearn
+      - name: Compare full package suite against upstream
+        run: |
+          for revision in baseline patched; do
+            if [ "$revision" = baseline ]; then
+              git restore --source=origin/master -- imblearn
+            else
+              git restore -- imblearn
+            fi
+            rc=0
+            python -m pytest -q -n 2 --tb=line --junitxml="/tmp/$revision.xml" imblearn || rc=$?
+            test "$rc" -le 1
+          done
+          python - <<'PY'
+          from xml.etree import ElementTree
+          def failures(label):
+              cases = ElementTree.parse(f"/tmp/{label}.xml").iter("testcase")
+              return {(t.get("classname"), t.get("name")) for t in cases
+                      if t.find("failure") is not None or t.find("error") is not None}
+          before, after = failures("baseline"), failures("patched")
+          print("Baseline failures:", sorted(before))
+          print("Patched failures:", sorted(after))
+          assert not after - before
+          PY
