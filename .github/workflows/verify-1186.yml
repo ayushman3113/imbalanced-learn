@@ -1,0 +1,34 @@
+name: Verify KMeansSMOTE sample allocation
+on:
+  push:
+    branches: [verify/kmeans-smote-1186]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[tests,optional]" "scikit-learn==1.7.2" matplotlib
+      - name: Exercise regressions on master and PR 1189
+        run: |
+          git fetch origin master
+          git fetch https://github.com/scikit-learn-contrib/imbalanced-learn.git refs/pull/1189/head
+          for ref in origin/master FETCH_HEAD; do
+            git restore --source="$ref" -- imblearn/over_sampling/_smote/cluster.py
+            rc=0
+            python -m pytest -q imblearn/over_sampling/_smote/tests/test_kmeans_smote.py -k exact_cluster_allocation || rc=$?
+            test "$rc" = 1
+          done
+          git restore -- imblearn/over_sampling/_smote/cluster.py
+      - name: Test patched KMeansSMOTE
+        run: python -m pytest -q imblearn/over_sampling/_smote/tests/test_kmeans_smote.py
+      - name: Run package suite
+        run: python -m pytest -q -n 2 imblearn
